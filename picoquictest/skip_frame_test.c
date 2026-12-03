@@ -52,6 +52,13 @@ static uint8_t test_type_connection_close[] = {
     '1', '2', '3', '4', '5', '6', '7', '8', '9'
 };
 
+/* TLS alert 120, no_application_protocol */
+static uint8_t test_type_connection_close_crypto[] = {
+    picoquic_frame_type_connection_close,
+    0x41, 0x78, 0,
+    0
+};
+
 static uint8_t test_type_application_close[] = {
     picoquic_frame_type_application_close,
     0,
@@ -240,7 +247,7 @@ static uint8_t test_frame_type_path_abandon_1[] = {
     (uint8_t)(0x40 | (picoquic_frame_type_path_abandon >> 8)),
     (uint8_t)(picoquic_frame_type_path_abandon & 0xFF),
     0x01,
-    0x11 /* Some new error */
+    PICOQUIC_TRANSPORT_APPLICATION_ABANDON
 };
 
 static uint8_t test_frame_type_path_backup[] = {
@@ -380,6 +387,7 @@ test_skip_frames_t test_skip_list[] = {
     TEST_SKIP_ITEM("padding", test_frame_type_padding, 1, 0, 0, 0, 0, 0),
     TEST_SKIP_ITEM("reset_stream", test_frame_type_reset_stream, 0, 0, 3, 0, 0, 3),
     TEST_SKIP_ITEM("connection_close", test_type_connection_close, 1, 0, 3, 0, 0, 3),
+    TEST_SKIP_ITEM("connection_close_crypto", test_type_connection_close_crypto, 1, 0, 3, 0, 0, 3),
     TEST_SKIP_ITEM("application_close", test_type_application_close, 1, 0, 3, 0, 0, 2),
     TEST_SKIP_ITEM("application_close", test_type_application_close_reason, 1, 0, 3, 0, 0, 2),
 
@@ -522,6 +530,17 @@ static uint8_t test_frame_type_illegal_new_cid_retire[] = {
     1, 2, 3, 4, 5, 6, 7, 8,
     0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7,
     0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF
+};
+
+static uint8_t test_frame_type_path_new_cid_zero_length[] = {
+    (uint8_t)(0x40 | (picoquic_frame_type_path_new_connection_id >> 8)),
+    (uint8_t)(picoquic_frame_type_path_new_connection_id & 0xFF),
+    1,
+    7,
+    0,
+    0,
+    0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8,
+    0xA9, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF, 0xB0
 };
 
 static uint8_t test_frame_type_too_long_new_cid[] = {
@@ -718,7 +737,8 @@ test_skip_frames_t test_frame_error_list[] = {
     TEST_SKIP_ITEM_OLD_MPATH("bad_bdp_addr", test_frame_type_bdp_bad_addr, 1, 0, 3, ERR_F, 0, 1),
     TEST_SKIP_ITEM_OLD_MPATH("bad_bdp_length", test_frame_type_bdp_bad_length, 1, 0, 3, ERR_F, 1, 1),
     TEST_SKIP_ITEM_OLD("bad_frame_id", test_frame_type_bad_frame_id, 1, 0, 3, ERR_P, 1),
-    TEST_SKIP_ITEM_OLD("time_stamp_overflow", test_frame_type_time_stamp_overflow, 1, 0, 3, ERR_F, 0)
+    TEST_SKIP_ITEM_OLD("time_stamp_overflow", test_frame_type_time_stamp_overflow, 1, 0, 3, ERR_F, 0),
+    TEST_SKIP_ITEM_OLD_MPATH("path_new_cid_zero_length", test_frame_type_path_new_cid_zero_length, 0, 0, 3, ERR_F, 0, 1)
 };
 
 size_t nb_test_frame_error_list = sizeof(test_frame_error_list) / sizeof(test_skip_frames_t);
@@ -1325,6 +1345,30 @@ int parse_frame_test(void)
                     test_frame_error_list[i].name, test_frame_error_list[i].expected_error, err);
                 ret = -1;
             }
+        }
+    }
+
+    /* A CID of length 0 is also an error for an abandoned path ID, where a correct CID frame is ignored */
+    if (ret == 0) {
+        picoquic_cnx_t* cnx = picoquic_create_cnx(qclient, picoquic_null_connection_id, picoquic_null_connection_id,
+            (struct sockaddr*)&saddr, simulated_time, 0, "test-sni", "test-alpn", 1);
+
+        if (cnx == NULL) {
+            DBG_PRINTF("%s", "Cannot create QUIC CNX context\n");
+            ret = -1;
+        }
+        else {
+            parse_test_packet_cnx_fix(cnx, simulated_time, 3, 1);
+            /* Path ID 1 has no CID list and is lower than the next path ID: it counts as abandoned */
+            cnx->next_path_id_in_lists = 2;
+            if (picoquic_decode_frames(cnx, cnx->path[0], test_frame_type_path_new_cid_zero_length,
+                sizeof(test_frame_type_path_new_cid_zero_length), NULL, picoquic_epoch_1rtt,
+                NULL, NULL, 0, 0, NULL, simulated_time) == 0 ||
+                cnx->local_error != PICOQUIC_TRANSPORT_FRAME_FORMAT_ERROR) {
+                DBG_PRINTF("%s", "A CID of length 0 for an abandoned path ID is not refused.\n");
+                ret = -1;
+            }
+            picoquic_delete_cnx(cnx);
         }
     }
 
@@ -3505,6 +3549,8 @@ static void binlog_test_extra_events(picoquic_cnx_t* cnx, const picoquic_connect
     picoquic_packet_header ph;
     static const uint8_t alpn_bytes[] = { 't', 'e', 's', 't', '-', 'a', 'l', 'p', 'n' };
     static const uint8_t vn_versions[] = { 0, 0, 0, 1, 0xff, 0, 0, 0x1d };
+    /* The last version has only 1 byte. */
+    static const uint8_t vn_versions_truncated[] = { 0, 0, 0, 1, 0xff, 0, 0, 0x1d, 0xa1 };
     /* A token of 8 bytes and an integrity tag of 16 bytes. */
     static const uint8_t retry_content[] = { 1, 2, 3, 4, 5, 6, 7, 8,
         0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf };
@@ -3564,6 +3610,19 @@ static void binlog_test_extra_events(picoquic_cnx_t* cnx, const picoquic_connect
     ph.dest_cnx_id = *dcid;
     ph.payload_length = sizeof(retry_content);
     binlog_packet((FILE*)cnx->log_ctx[0], dcid, 0, 0, current_time, &ph, retry_content, sizeof(retry_content));
+
+    memset(&ph, 0, sizeof(ph));
+    ph.ptype = picoquic_packet_version_negotiation;
+    ph.dest_cnx_id = *dcid;
+    ph.payload_length = sizeof(vn_versions_truncated);
+    binlog_packet((FILE*)cnx->log_ctx[0], dcid, 0, 0, current_time, &ph, vn_versions_truncated, sizeof(vn_versions_truncated));
+
+    /* A retry packet with only the integrity tag. */
+    memset(&ph, 0, sizeof(ph));
+    ph.ptype = picoquic_packet_retry;
+    ph.dest_cnx_id = *dcid;
+    ph.payload_length = sizeof(retry_content) - 8;
+    binlog_packet((FILE*)cnx->log_ctx[0], dcid, 0, 0, current_time, &ph, retry_content + 8, sizeof(retry_content) - 8);
 
     picoquic_log_flush(cnx);
 }

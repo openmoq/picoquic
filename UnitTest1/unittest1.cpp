@@ -662,6 +662,12 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(qlog_ack_delay_exponent)
+        {
+            int ret = qlog_ack_delay_exponent_test();
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(app_message_overflow)
         {
             int ret = app_message_overflow_test();
@@ -2308,6 +2314,34 @@ namespace UnitTest1
         TEST_METHOD(migration)
         {
             int ret = migration_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(migration_tuple_local_cid)
+        {
+            int ret = migration_tuple_local_cid_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(retire_path0_local_cid)
+        {
+            int ret = retire_path0_local_cid_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(retire_cid_before_ready)
+        {
+            int ret = retire_cid_before_ready_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(probe_same_tuple)
+        {
+            int ret = probe_same_tuple_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -3993,6 +4027,11 @@ namespace UnitTest1
 
             Assert::AreEqual(ret, 0);
         }
+        TEST_METHOD(c4_seed_delay_threshold) {
+            int ret = c4_seed_delay_threshold_test();
+
+            Assert::AreEqual(ret, 0);
+        }
         TEST_METHOD(prague_notify) {
             int ret = prague_notify_test();
 
@@ -4656,6 +4695,66 @@ namespace UnitTest1
 
         TEST_METHOD(multipath_nat_abandon) {
             int ret = multipath_nat_abandon_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_late_cid) {
+            int ret = multipath_late_cid_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_late_cid_abandon) {
+            int ret = multipath_late_cid_abandon_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_late_cid_server_abandon) {
+            int ret = multipath_late_cid_server_abandon_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_late_cid_timeout) {
+            int ret = multipath_late_cid_timeout_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_late_cid_challenge_fail) {
+            int ret = multipath_late_cid_challenge_fail_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_bundle_cid) {
+            int ret = multipath_bundle_cid_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_cid_before_challenge) {
+            int ret = multipath_cid_before_challenge_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_cid_after_challenge) {
+            int ret = multipath_cid_after_challenge_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_challenge_flood) {
+            int ret = multipath_challenge_flood_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_abandon_unused) {
+            int ret = multipath_abandon_unused_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -5491,6 +5590,24 @@ namespace UnitTest1
 
         TEST_METHOD(picomask_udp_path) {
             int ret = picomask_udp_path_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picomask_nat) {
+            int ret = picomask_nat_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picomask_migration_datagram) {
+            int ret = picomask_migration_datagram_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picomask_retire_datagram) {
+            int ret = picomask_retire_datagram_test();
 
             Assert::AreEqual(ret, 0);
         }

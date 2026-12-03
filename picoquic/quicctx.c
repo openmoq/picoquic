@@ -2164,7 +2164,8 @@ void picoquic_delete_abandoned_paths(picoquic_cnx_t* cnx, uint64_t current_time,
         /* Verify that if one path is demoted, the other
          * becomes available */
         for (int i = 0; i < cnx->nb_paths; i++) {
-            if (cnx->path[i]->path_is_demoted) {
+            /* A path that waits for a peer CID cannot replace the demoted path */
+            if (cnx->path[i]->path_is_demoted || cnx->path[i]->first_tuple->p_remote_cnxid == NULL) {
                 continue;
             }
             if (cnx->path[i]->path_is_backup && path_backup < 0) {
@@ -2250,9 +2251,6 @@ void picoquic_demote_path(picoquic_cnx_t* cnx, int path_index, uint64_t current_
                             tuple = tuple->next_tuple;
                         }
                         picoquic_delete_remote_cnxid_stash(cnx, remote_cnxid_stash);
-                    }
-                    else {
-                        DBG_PRINTF("Cannot abandon path[%d]", cnx->path[path_index]->unique_path_id);
                     }
                     picoquic_log_app_message(cnx, "Abandon path, unique_id %" PRIu64", reason % " PRIu64,
                         cnx->path[path_index]->unique_path_id, reason);
@@ -2602,17 +2600,40 @@ int picoquic_probe_new_tuple(picoquic_cnx_t* cnx, picoquic_path_t* path_x, struc
     struct sockaddr const* addr_local, int if_index, uint64_t current_time, int to_preferred_address)
 {
     int ret;
+    picoquic_tuple_t* existing = NULL;
     PICOQUIC_THREAD_CHECK(cnx->quic);
     ret = picoquic_verify_proposed_tuple(cnx, &addr_peer, &addr_local, &if_index);
 
-    /* TODO: check whether that tuple already exists */
-
-    /* Verify that a CID is available */
     if (ret == 0) {
+        existing = path_x->first_tuple;
+        /* The local address is NULL if the caller gave none, and no path has an address of that family */
+        while (existing != NULL && (picoquic_compare_addr(addr_peer, (struct sockaddr*)&existing->peer_addr) != 0 ||
+            ((addr_local == NULL) ? existing->local_addr.ss_family != 0 :
+                picoquic_compare_addr(addr_local, (struct sockaddr*)&existing->local_addr) != 0))) {
+            existing = existing->next_tuple;
+        }
+    }
+
+    if (existing == path_x->first_tuple && existing != NULL) {
+        /* Probing the addresses of the first tuple restarts the path challenge, unless one is in progress */
+        picoquic_set_path_challenge(cnx, picoquic_find_path_by_unique_id(cnx, path_x->unique_path_id), current_time);
+    }
+    else if (existing != NULL) {
+        /* Probing the addresses of another tuple restarts its challenge, unless one is in progress */
+        if (!existing->challenge_required || existing->challenge_verified || existing->challenge_failed) {
+            picoquic_set_tuple_challenge(existing, current_time, cnx->quic->use_constant_challenges);
+            existing->challenge_required = 1;
+            existing->challenge_verified = 0;
+            existing->challenge_failed = 0;
+        }
+        existing->to_preferred_address |= to_preferred_address;
+    }
+    else if (ret == 0) {
+        /* Verify that a CID is available */
         ret = picoquic_check_cid_for_new_tuple(cnx, path_x->unique_path_id);
     }
 
-    if (ret == 0) {
+    if (ret == 0 && existing == NULL) {
         picoquic_tuple_t * tuple = picoquic_create_tuple(path_x, addr_local, addr_peer, if_index);
         if (tuple == NULL) {
             ret = PICOQUIC_ERROR_MEMORY;
@@ -2746,19 +2767,20 @@ int picoquic_demote_local_cnxid_list(picoquic_cnx_t* cnx, uint64_t unique_path_i
 }
 
 
-/* Count the paths that are not already marked for demotion. A path that
- * was abandoned earlier is still counted in cnx->nb_paths until its
- * demotion timer expires and picoquic_delete_abandoned_paths() physically
- * removes it, so callers that need to know whether a path can safely be
- * demoted -- without eventually leaving the connection with none -- must
- * use this count rather than cnx->nb_paths.
+/* Count the paths that are not already marked for demotion and have a peer
+ * CID. A path that was abandoned earlier is still counted in cnx->nb_paths
+ * until its demotion timer expires and picoquic_delete_abandoned_paths()
+ * physically removes it, so callers that need to know whether a path can
+ * safely be demoted -- without eventually leaving the connection with
+ * none -- must use this count rather than cnx->nb_paths.
  */
 int picoquic_nb_paths_not_demoted(picoquic_cnx_t* cnx)
 {
     int nb_active = 0;
 
     for (int i = 0; i < cnx->nb_paths; i++) {
-        if (!cnx->path[i]->path_is_demoted) {
+        /* A path that still waits for a peer CID cannot carry the connection */
+        if (!cnx->path[i]->path_is_demoted && cnx->path[i]->first_tuple->p_remote_cnxid != NULL) {
             nb_active++;
         }
     }
@@ -2787,11 +2809,12 @@ int picoquic_abandon_path(picoquic_cnx_t* cnx, uint64_t unique_path_id,
         if (path_index >= 0) {
             if (!cnx->path[path_index]->path_is_demoted) {
                 /* Check whether this is the last path not already marked for
-                 * demotion -- checking nb_paths alone is not enough: it would
-                 * let an application abandon every path in turn, eventually
-                 * leaving none.
+                 * demotion that has a peer CID -- checking nb_paths alone is not
+                 * enough: it would let an application abandon every path in turn,
+                 * eventually leaving none.
                  */
-                if (picoquic_nb_paths_not_demoted(cnx) <= 1) {
+                if (cnx->path[path_index]->first_tuple->p_remote_cnxid != NULL &&
+                    picoquic_nb_paths_not_demoted(cnx) <= 1) {
                     /* That would mean leaving no path available. Don't do
                      * that: the application should close the connection
                      * instead, or probe a new path before abandoning this one.
@@ -4446,7 +4469,9 @@ unsigned long picoquic_get_local_if_index(picoquic_cnx_t* cnx)
 picoquic_connection_id_t picoquic_get_local_cnxid(picoquic_cnx_t* cnx)
 {
     PICOQUIC_THREAD_CHECK(cnx->quic);
-    return cnx->path[0]->first_tuple->p_local_cnxid->cnx_id;
+    /* The local CID is NULL after the peer retires it, until a packet arrives on a live CID */
+    return (cnx->path[0]->first_tuple->p_local_cnxid == NULL) ? picoquic_null_connection_id :
+        cnx->path[0]->first_tuple->p_local_cnxid->cnx_id;
 }
 
 picoquic_connection_id_t picoquic_get_remote_cnxid(picoquic_cnx_t* cnx)
@@ -4464,13 +4489,13 @@ picoquic_connection_id_t picoquic_get_initial_cnxid(picoquic_cnx_t* cnx)
 picoquic_connection_id_t picoquic_get_client_cnxid(picoquic_cnx_t* cnx)
 {
     PICOQUIC_THREAD_CHECK(cnx->quic);
-    return (cnx->client_mode)?cnx->path[0]->first_tuple->p_local_cnxid->cnx_id : cnx->path[0]->first_tuple->p_remote_cnxid->cnx_id;
+    return (cnx->client_mode)? picoquic_get_local_cnxid(cnx) : cnx->path[0]->first_tuple->p_remote_cnxid->cnx_id;
 }
 
 picoquic_connection_id_t picoquic_get_server_cnxid(picoquic_cnx_t* cnx)
 {
     PICOQUIC_THREAD_CHECK(cnx->quic);
-    return (cnx->client_mode) ? cnx->path[0]->first_tuple->p_remote_cnxid->cnx_id : cnx->path[0]->first_tuple->p_local_cnxid->cnx_id;
+    return (cnx->client_mode) ? cnx->path[0]->first_tuple->p_remote_cnxid->cnx_id : picoquic_get_local_cnxid(cnx);
 }
 
 picoquic_connection_id_t picoquic_get_logging_cnxid(picoquic_cnx_t* cnx)
