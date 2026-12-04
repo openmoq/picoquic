@@ -3603,6 +3603,20 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(fastcc_timeout)
+        {
+            int ret = fastcc_timeout_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(bbr1_rto_recovery)
+        {
+            int ret = bbr1_rto_recovery_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(bbr1)
         {
             int ret = bbr1_test();
@@ -3935,6 +3949,12 @@ namespace UnitTest1
 
         TEST_METHOD(app_limited_bbr1) {
             int ret = app_limited_bbr1_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(app_limited_bbr1_post_idle) {
+            int ret = app_limited_bbr1_post_idle_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -4442,6 +4462,12 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(spurious_reset_prague) {
+            int ret = spurious_reset_prague_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(spurious_reset_chained) {
             int ret = spurious_reset_chained_test();
 
@@ -4468,6 +4494,12 @@ namespace UnitTest1
 
         TEST_METHOD(spurious_reset_genuine_c4) {
             int ret = spurious_reset_genuine_c4_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(spurious_reset_genuine_prague) {
+            int ret = spurious_reset_genuine_prague_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -4534,6 +4566,12 @@ namespace UnitTest1
 
         TEST_METHOD(spurious_startup_c4) {
             int ret = spurious_startup_c4_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(spurious_startup_prague) {
+            int ret = spurious_startup_prague_test();
 
             Assert::AreEqual(ret, 0);
         }
