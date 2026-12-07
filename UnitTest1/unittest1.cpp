@@ -826,6 +826,13 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(ack_ecn_reset)
+        {
+            int ret = ack_ecn_reset_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(ack_of_ack)
         {
             int ret = ack_of_ack_test();
@@ -1509,6 +1516,13 @@ namespace UnitTest1
 
             Assert::AreEqual(ret, 0);
         }
+
+        TEST_METHOD(retry_token_bad_rcid)
+        {
+            int ret = tls_retry_token_bad_rcid_test();
+
+            Assert::AreEqual(ret, 0);
+        }
         
         TEST_METHOD(test_two_connections)
         {
@@ -2039,6 +2053,20 @@ namespace UnitTest1
         TEST_METHOD(client_cert_verification_policy)
         {
             int ret = client_cert_verification_policy_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(verifier_refresh)
+        {
+            int ret = tls_verifier_refresh_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(sign_cert_unsupported_key)
+        {
+            int ret = tls_sign_cert_unsupported_key_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -4057,6 +4085,11 @@ namespace UnitTest1
 
             Assert::AreEqual(ret, 0);
         }
+        TEST_METHOD(c4_underseeded) {
+            int ret = c4_underseeded_test();
+
+            Assert::AreEqual(ret, 0);
+        }
         TEST_METHOD(prague_notify) {
             int ret = prague_notify_test();
 
@@ -4069,6 +4102,31 @@ namespace UnitTest1
         }
         TEST_METHOD(cubic_abe) {
             int ret = cubic_abe_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+        TEST_METHOD(bbr_ecn_ce_loss) {
+            int ret = bbr_ecn_ce_loss_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+        TEST_METHOD(bbr_ecn_ce_mixed) {
+            int ret = bbr_ecn_ce_mixed_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+        TEST_METHOD(bbr_ecn_ce_long_rtt) {
+            int ret = bbr_ecn_ce_long_rtt_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+        TEST_METHOD(bbr_ecn_ce_startup) {
+            int ret = bbr_ecn_ce_startup_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+        TEST_METHOD(bbr_ecn_ce_reset) {
+            int ret = bbr_ecn_ce_reset_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -5090,6 +5148,12 @@ namespace UnitTest1
 
         TEST_METHOD(h3zero_stream_released) {
             int ret = h3zero_stream_released_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(h3zero_stream_released_once) {
+            int ret = h3zero_stream_released_once_test();
 
             Assert::AreEqual(ret, 0);
         }
