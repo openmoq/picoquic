@@ -283,15 +283,15 @@ void picoquic_signal_stream_reset(picoquic_cnx_t* cnx, picoquic_stream_head_t* s
     picoquic_update_max_stream_ID_local(cnx, stream);
 
     if (!stream->reset_signalled) {
+        /* The bytes not delivered used connection flow control credit: count them as received, up to the final size. */
+        if (!stream->fin_signalled && stream->consumed_offset < stream->fin_offset) {
+            cnx->data_received += stream->fin_offset - stream->consumed_offset;
+            if (cnx->data_received > cnx->offset_received) {
+                cnx->data_received = cnx->offset_received;
+            }
+        }
         /* Once the FIN was delivered, the stream is in the terminal "Data Read" state (RFC 9000 3.2): do not signal the reset. */
         if (!stream->is_discarded && !stream->fin_signalled) {
-            /* Update the flow control data to reflect that buffers are now discarded */
-            if (stream->consumed_offset < stream->fin_offset) {
-                uint64_t delta = stream->fin_offset - stream->consumed_offset;
-                if (cnx->offset_received > delta) {
-                    cnx->offset_received -= delta;
-                }
-            }
             /* Signal the reset to the application. */
             if (cnx->callback_fn(cnx, stream->stream_id, NULL, 0, picoquic_callback_stream_reset,
                 cnx->callback_ctx, stream->app_stream_ctx) != 0) {
@@ -1280,6 +1280,18 @@ int picoquic_parse_stream_header(const uint8_t* bytes, size_t bytes_max,
     return ret;
 }
 
+static void picoquic_stream_data_deliver(picoquic_cnx_t* cnx, picoquic_stream_head_t* stream,
+    const uint8_t* bytes, size_t data_length, picoquic_call_back_event_t event)
+{
+    if (!stream->stop_sending_requested && !stream->is_discarded &&
+        cnx->callback_fn(cnx, stream->stream_id, (uint8_t*)bytes, data_length, event,
+            cnx->callback_ctx, stream->app_stream_ctx) != 0) {
+        picoquic_log_app_message(cnx, "Data callback (%d, l=%zu) on stream %" PRIu64 " returns error 0x%x",
+            event, data_length, stream->stream_id, PICOQUIC_TRANSPORT_INTERNAL_ERROR);
+        picoquic_connection_error(cnx, PICOQUIC_TRANSPORT_INTERNAL_ERROR, 0);
+    }
+}
+
 static void picoquic_stream_data_chunk_callback(picoquic_cnx_t* cnx, picoquic_stream_head_t* stream,
     const uint8_t * bytes, size_t data_length)
 {
@@ -1287,9 +1299,16 @@ static void picoquic_stream_data_chunk_callback(picoquic_cnx_t* cnx, picoquic_st
     int call_back_needed = data_length > 0;
 
     stream->consumed_offset += data_length;
-    cnx->data_received += data_length;
+    if (!stream->reset_signalled) {
+        /* Once the reset is signalled, all bytes of the stream are already counted. */
+        cnx->data_received += data_length;
+    }
 
     if (stream->reset_received && !stream->reset_signalled && stream->consumed_offset >= stream->reset_offset) {
+        /* This chunk completes the reliable part: it goes before the reset. */
+        if (call_back_needed) {
+            picoquic_stream_data_deliver(cnx, stream, bytes, data_length, fin_now);
+        }
         picoquic_signal_stream_reset(cnx, stream);
     }
     else {
@@ -1299,12 +1318,8 @@ static void picoquic_stream_data_chunk_callback(picoquic_cnx_t* cnx, picoquic_st
             call_back_needed = 1;
         }
 
-        if (call_back_needed && !stream->stop_sending_requested && !stream->is_discarded &&
-            cnx->callback_fn(cnx, stream->stream_id, (uint8_t*)bytes, data_length, fin_now,
-                cnx->callback_ctx, stream->app_stream_ctx) != 0) {
-            picoquic_log_app_message(cnx, "Data callback (%d, l=%zu) on stream %" PRIu64 " returns error 0x%x",
-                fin_now, data_length, stream->stream_id, PICOQUIC_TRANSPORT_INTERNAL_ERROR);
-            picoquic_connection_error(cnx, PICOQUIC_TRANSPORT_INTERNAL_ERROR, 0);
+        if (call_back_needed) {
+            picoquic_stream_data_deliver(cnx, stream, bytes, data_length, fin_now);
         }
     }
 }
@@ -1487,7 +1502,7 @@ static int picoquic_stream_network_input(picoquic_cnx_t* cnx, uint64_t stream_id
                 uint64_t err = (ret >= PICOQUIC_ERROR_CLASS) ? PICOQUIC_TRANSPORT_INTERNAL_ERROR : (uint64_t)ret;
                 ret = picoquic_connection_error(cnx, err, 0);
             }
-            if (ret == 0) {
+            if (ret == 0 && !stream->reset_signalled) {
                 /* Count bytes passed to the application, capped by flow control offsets so duplicates cannot inflate it. */
                 cnx->data_received += length;
                 if (cnx->data_received > cnx->offset_received) {
@@ -4828,7 +4843,8 @@ void picoquic_update_max_stream_ID_local(picoquic_cnx_t* cnx, picoquic_stream_he
 {
     if (cnx->client_mode != IS_CLIENT_STREAM_ID(stream->stream_id) && !stream->max_stream_updated) {
         /* This is a remotely initiated stream */
-        if (stream->consumed_offset >= stream->fin_offset && (stream->fin_received || stream->reset_received)) {
+        if ((stream->fin_received && stream->consumed_offset >= stream->fin_offset) ||
+            (stream->reset_received && stream->consumed_offset >= stream->reset_offset)) {
             /* Receive is complete */
             if (IS_BIDIR_STREAM_ID(stream->stream_id)) {
                 if (stream->fin_sent || stream->reset_sent)

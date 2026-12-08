@@ -3179,6 +3179,20 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(reset_stream_credit)
+        {
+            int ret = reset_stream_credit_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(reset_data_credit)
+        {
+            int ret = reset_data_credit_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(reset_deleted)
         {
             int ret = reset_deleted_test();
@@ -3207,6 +3221,12 @@ namespace UnitTest1
 
         TEST_METHOD(reset_stream_at_loss) {
             int ret = reset_stream_at_loss_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(reset_stream_at_early) {
+            int ret = reset_stream_at_early_test();
 
             Assert::AreEqual(ret, 0);
         }
