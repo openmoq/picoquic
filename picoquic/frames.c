@@ -1291,7 +1291,8 @@ int picoquic_parse_stream_header(const uint8_t* bytes, size_t bytes_max,
 static void picoquic_stream_data_deliver(picoquic_cnx_t* cnx, picoquic_stream_head_t* stream,
     const uint8_t* bytes, size_t data_length, picoquic_call_back_event_t event)
 {
-    if (!stream->stop_sending_requested && !stream->is_discarded &&
+    /* Once the reset is signalled, queued data and FIN are not passed to the application */
+    if (!stream->stop_sending_requested && !stream->is_discarded && !stream->reset_signalled &&
         cnx->callback_fn(cnx, stream->stream_id, (uint8_t*)bytes, data_length, event,
             cnx->callback_ctx, stream->app_stream_ctx) != 0) {
         picoquic_log_app_message(cnx, "Data callback (%d, l=%zu) on stream %" PRIu64 " returns error 0x%x",
@@ -1474,6 +1475,10 @@ static int picoquic_stream_network_input(picoquic_cnx_t* cnx, uint64_t stream_id
         if (fin != 0 ? stream->fin_offset != new_fin_offset : new_fin_offset > stream->fin_offset) {
             ret = picoquic_connection_error(cnx, PICOQUIC_TRANSPORT_FINAL_OFFSET_ERROR, 0);
         }
+        else if (fin) {
+            /* A FIN after a reset confirms the final size, whatever the order of arrival */
+            stream->fin_received = 1;
+        }
     }
     else if (fin && new_fin_offset < stream->fin_offset) {
         /* The final size cannot be below data already received (RFC 9000 4.5) */
@@ -1500,8 +1505,7 @@ static int picoquic_stream_network_input(picoquic_cnx_t* cnx, uint64_t stream_id
     if (ret == 0) {
         if (stream->direct_receive_fn != NULL) {
             ret = stream->direct_receive_fn(cnx, stream_id, fin, bytes, offset, length, stream->direct_receive_ctx);
-            /* After a reset, a FIN with the same final size is accepted without setting fin_received */
-            if (ret == PICOQUIC_STREAM_RECEIVE_COMPLETE && (stream->fin_received || (fin && stream->reset_received))) {
+            if (ret == PICOQUIC_STREAM_RECEIVE_COMPLETE && stream->fin_received) {
                 stream->fin_signalled = 1;
                 ret = 0;
             }
@@ -2771,14 +2775,12 @@ picoquic_packet_t* picoquic_check_spurious_retransmission(picoquic_cnx_t* cnx,
                     old_path->max_reorder_gap = reorder_gap;
                 }
 
-                if (old_path->total_bytes_lost > p->length) {
-                    old_path->total_bytes_lost -= p->length;
-                }
-                else {
-                    old_path->total_bytes_lost = 0;
+                if (p->is_loss_bytes_counted) {
+                    old_path->total_bytes_lost = (old_path->total_bytes_lost > p->length) ?
+                        old_path->total_bytes_lost - p->length : 0;
                 }
 
-                if (cnx->congestion_alg != NULL) {
+                if (cnx->congestion_alg != NULL && p->is_loss_notified) {
                     picoquic_per_ack_state_t ack_state = { 0 };
                     ack_state.pc = pc;
                     ack_state.lost_packet_number = p->sequence_number;
@@ -3304,7 +3306,6 @@ static picoquic_packet_t* picoquic_find_acked_packet(picoquic_packet_context_t* 
 
         pkt_ctx->highest_acknowledged = largest;
         pkt_ctx->highest_acknowledged_time = current_time;
-        pkt_ctx->ack_of_ack_requested = 0;
         *is_new_ack = 1;
 
         while (packet != NULL && packet->packet_next != NULL && packet->sequence_number < largest) {
@@ -3952,11 +3953,6 @@ static int picoquic_process_ack_range(
                     break;
                 }
 
-                if (old_path != NULL) {
-                    /* Reset the flags tracking loss of ack only packets and corresponding ping */
-                    old_path->is_ack_lost = 0;
-                    old_path->is_ack_expected = 0;
-                }
                 if (picoquic_is_packet_after_cc_reset(p)) {
                     old_path->delivered += p->length;
                     /* Track timer for the packet */
