@@ -34,7 +34,6 @@
 #define PICOQUIC_CC_ALGO_NUMBER_C4 8
 #define C4_DELAY_THRESHOLD_MAX 25000
 #define MULT1024(c, v) (((v)*(c)) >> 10)
-#define C4_ALPHA_NEUTRAL_1024 1024 /* 100% */
 #define C4_ALPHA_RECOVER_1024 960 /* 93.75% */
 #define C4_ALPHA_RECOVER2_1024 896 /* 87.50% */
 #define C4_ALPHA_CRUISE_1024 1024 /* 100% */
@@ -63,6 +62,9 @@
 #define C4_ALPHA_PUSH_200_0 3072 /* 150.0% % */
 
 #define C4_INITIAL_PACING 0x20000 /* 1,048,576 bit/s */
+#define C4_INITIAL_INTERVALS 4 /* Initial tracks growth per quarter-RTT interval */
+#define C4_ALPHA_INITIAL_MIN 1152 /* 112.5%, lowest pacing in Initial: enough to find out if more capacity is available */
+#define C4_INITIAL_NO_GROWTH_MAX 3584 /* Exit Initial after 3.5 intervals without growth, in 1/1024th */
 #define C4_ALPHA_DRAINING 758 /* 75 % */ /* was 896 */
 #define C4_ALPHA_DRAINING_MID 896 /* 7/8th -- as used in initial draining tests */
 
@@ -97,6 +99,12 @@ typedef struct st_c4_state_t {
     uint64_t nominal_rate; /* Control variable if not delay based. */
     uint64_t nominal_max_rtt; /* Estimate of queue-free max RTT */
     uint64_t initial_cwnd; /* CWND value used during Initial phase */
+    uint64_t initial_interval_start; /* Start time of the current quarter-RTT interval */
+    uint64_t initial_rates[C4_INITIAL_INTERVALS + 1]; /* Nominal rate at the end of the last intervals, oldest first */
+    uint64_t initial_alphas[C4_INITIAL_INTERVALS + 1]; /* Pacing factor at the end of the last intervals, oldest first */
+    uint64_t initial_alpha; /* Current pacing factor, from C4_ALPHA_INITIAL_MIN to C4_ALPHA_INITIAL */
+    uint64_t initial_no_growth; /* Number of intervals without growth, in 1/1024th */
+    uint64_t initial_backlog; /* Data pushed but not delivered, in 1/1024th of an RTT */
     uint64_t backlog_1024; /* estimate of the queue buildup during push or initial, as a fraction of epoch */
     uint64_t initial_last_time; /* time of exit from last initial */
     uint64_t running_min_rtt; /* Rough estimate of min RTT, for buffer estimation */
@@ -126,8 +134,11 @@ typedef struct st_c4_state_t {
     uint64_t push_alpha;
     uint64_t push_limit;
 
-    uint64_t era_max_rtt;
-    uint64_t era_min_rtt;
+    uint64_t push_first_sequence; /* First packet of the last push, i.e., sent above the nominal rate */
+    uint64_t push_end_sequence; /* First packet sent after the last push, UINT64_MAX if still pushing */
+
+    uint64_t era_max_rtt; /* Max RTT in era. Except in Initial, ignores packets sent in a push */
+    uint64_t era_min_rtt; /* Min RTT in era, for the same packets */
 
     uint64_t delay_threshold;
     uint64_t recent_delay_excess;
@@ -144,6 +155,7 @@ typedef struct st_c4_state_t {
 
     unsigned int congestion_notified : 1;
     unsigned int push_was_not_limited : 1;
+    unsigned int interval_was_not_limited : 1; /* Same as push_was_not_limited, per interval instead of per era */
     unsigned int use_seed_cwin : 1;
     unsigned int excess_ce_after_push : 1;
     unsigned int recovery_takes_samples : 1; /* congestion while resuming: rate samples in recovery still measure the path */
@@ -283,6 +295,30 @@ void c4_update_loss_rate(picoquic_path_t* path_x, c4_state_t* c4_state, uint64_t
     c4_state->loss_rate = ((double)(c4_state->nb_lost_era + c4_state->nb_lost_prev_era)) / ((double)nb_sent);
 }
 
+/* Remember which packets are sent above the nominal rate. Recovery separates the pushes: only one can be in flight. */
+static void c4_track_push(picoquic_path_t* path_x, c4_state_t* c4_state)
+{
+    uint64_t next_sequence = picoquic_cc_get_sequence_number(path_x->cnx, path_x);
+
+    if (c4_state->alg_state != c4_recovery && c4_state->alg_state != c4_cruising) {
+        if (c4_state->push_end_sequence != UINT64_MAX) {
+            c4_state->push_first_sequence = next_sequence;
+            c4_state->push_end_sequence = UINT64_MAX;
+        }
+    }
+    else if (c4_state->push_end_sequence == UINT64_MAX) {
+        c4_state->push_end_sequence = next_sequence;
+    }
+}
+
+/* Check whether the last acknowledged packet, which provided the RTT sample, was sent in a push */
+static int c4_is_push_sample(picoquic_path_t* path_x, c4_state_t* c4_state)
+{
+    uint64_t acked = picoquic_cc_get_ack_number(path_x->cnx, path_x);
+
+    return (acked >= c4_state->push_first_sequence && acked < c4_state->push_end_sequence);
+}
+
 /* Shift the loss window by one era */
 static void c4_loss_window_roll(picoquic_path_t* path_x, c4_state_t* c4_state)
 {
@@ -351,6 +387,76 @@ static int c4_update_ecn_alpha(picoquic_path_t* path_x, c4_state_t* c4_state)
 * in the other functions.
 */
 
+/* Clear the history of growth when entering Initial */
+static void c4_initial_growth_clear(c4_state_t* c4_state)
+{
+    c4_state->initial_interval_start = 0;
+    memset(c4_state->initial_rates, 0, sizeof(c4_state->initial_rates));
+    memset(c4_state->initial_alphas, 0, sizeof(c4_state->initial_alphas));
+    c4_state->initial_alpha = C4_ALPHA_INITIAL;
+    c4_state->initial_no_growth = 0;
+    c4_state->initial_backlog = 0;
+    c4_state->interval_was_not_limited = 0;
+}
+
+/* Set the pacing factor in Initial from the efficiency of the push: the growth of
+* the nominal rate during the last RTT, divided by the push in force one RTT ago.
+ */
+static void c4_initial_update_alpha(picoquic_path_t* path_x, c4_state_t* c4_state, uint64_t current_time)
+{
+    uint64_t efficiency = 1024;
+    uint64_t push = 0;
+    int is_interval_end = (current_time > c4_state->initial_interval_start + path_x->smoothed_rtt / C4_INITIAL_INTERVALS);
+
+    if (is_interval_end) {
+        for (int i = 0; i < C4_INITIAL_INTERVALS; i++) {
+            c4_state->initial_rates[i] = c4_state->initial_rates[i + 1];
+            c4_state->initial_alphas[i] = c4_state->initial_alphas[i + 1];
+        }
+        c4_state->initial_rates[C4_INITIAL_INTERVALS] = c4_state->nominal_rate;
+        c4_state->initial_alphas[C4_INITIAL_INTERVALS] = c4_state->initial_alpha;
+        c4_state->initial_interval_start = current_time;
+    }
+
+    if (c4_state->initial_rates[0] > 0) {
+        uint64_t growth = (c4_state->nominal_rate > c4_state->initial_rates[0]) ?
+            (c4_state->nominal_rate - c4_state->initial_rates[0]) * 1024 / c4_state->initial_rates[0] : 0;
+        push = c4_state->initial_alphas[0] - 1024;
+        if (growth < push) {
+            efficiency = growth * 1024 / push;
+        }
+    }
+
+    if (is_interval_end) {
+        if (c4_state->interval_was_not_limited) {
+            c4_state->initial_no_growth = MULT1024(1024 - efficiency, c4_state->initial_no_growth + 1024);
+            c4_state->initial_backlog = MULT1024(1024 - efficiency, c4_state->initial_backlog + push / C4_INITIAL_INTERVALS);
+        }
+        else {
+            /* The application did not push, the lack of growth proves nothing */
+            c4_state->initial_no_growth = 0;
+        }
+        c4_state->interval_was_not_limited = 0;
+    }
+
+    /* The square makes the pacing factor drop early when growth slows down */
+    c4_state->initial_alpha = (c4_state->nominal_rate <= C4_INITIAL_PACING) ? C4_ALPHA_INITIAL :
+        C4_ALPHA_INITIAL_MIN + MULT1024(MULT1024(efficiency, efficiency), C4_ALPHA_INITIAL - C4_ALPHA_INITIAL_MIN);
+}
+
+/* Lowest pacing factor during the last RTT: the growth that can be expected from the current era */
+static uint64_t c4_initial_lowest_alpha(c4_state_t* c4_state)
+{
+    uint64_t alpha = c4_state->initial_alpha;
+
+    for (int i = 0; i <= C4_INITIAL_INTERVALS; i++) {
+        if (c4_state->initial_alphas[i] > 0 && c4_state->initial_alphas[i] < alpha) {
+            alpha = c4_state->initial_alphas[i];
+        }
+    }
+    return alpha;
+}
+
 static void c4_apply_rate_and_cwin(
     picoquic_path_t* path_x,
     c4_state_t* c4_state)
@@ -359,6 +465,8 @@ static void c4_apply_rate_and_cwin(
     uint64_t pacing_rate = MULT1024(c4_state->alpha_1024_current, c4_state->nominal_rate);
     uint64_t quantum;
     uint64_t target_cwin = PICOQUIC_CWIN_INITIAL;
+
+    c4_track_push(path_x, c4_state);
     if (c4_state->nominal_max_rtt != 0 && c4_state->nominal_rate != 0) {
         target_cwin = PICOQUIC_BYTES_FROM_RATE(c4_state->nominal_max_rtt, pacing_rate);
     }
@@ -378,6 +486,13 @@ static void c4_apply_rate_and_cwin(
                 min_win = PICOQUIC_BYTES_FROM_RATE(path_x->smoothed_rtt, path_x->peak_bandwidth_estimate) / 2;
                 if (min_win > target_cwin) {
                     target_cwin = min_win;
+                }
+            }
+            if (c4_state->initial_alpha < C4_ALPHA_INITIAL) {
+                /* The push is not fully efficient, slow down before the queues build up */
+                uint64_t max_rate = MULT1024(c4_state->initial_alpha, c4_state->nominal_rate);
+                if (pacing_rate > max_rate) {
+                    pacing_rate = max_rate;
                 }
             }
         }
@@ -499,6 +614,8 @@ static void c4_enter_initial(picoquic_path_t* path_x, c4_state_t* c4_state)
     c4_state->nominal_max_rtt = path_x->smoothed_rtt;
     if (c4_state->nominal_rate > 0) {
         c4_state->initial_cwnd = PICOQUIC_BYTES_FROM_RATE(c4_state->nominal_max_rtt, c4_state->nominal_rate);
+        /* The peak rate may predate a capacity drop: only use peaks measured after reentering Initial */
+        path_x->peak_bandwidth_estimate = 0;
     }
     else {
         c4_state->initial_cwnd = path_x->cwin;
@@ -510,6 +627,7 @@ static void c4_enter_initial(picoquic_path_t* path_x, c4_state_t* c4_state)
     c4_loss_window_clear(path_x, c4_state);
     c4_era_reset(path_x, c4_state);
     c4_state->nb_eras_no_increase = 0;
+    c4_initial_growth_clear(c4_state);
     c4_ecn_clear(path_x, c4_state);
     c4_growth_reset(c4_state);
 }
@@ -541,6 +659,8 @@ void c4_reset(c4_state_t* c4_state, picoquic_path_t* path_x, char const* option_
     uint64_t pre_reset_recent_maximum_rate = c4_state->recent_maximum_rate;
 
     memset(c4_state, 0, sizeof(c4_state_t));
+    c4_state->push_first_sequence = picoquic_cc_get_sequence_number(path_x->cnx, path_x);
+    c4_state->push_end_sequence = UINT64_MAX;
     c4_state->pre_reset_alg_state = pre_reset_alg_state;
     c4_state->pre_reset_nominal_rate = pre_reset_nominal_rate;
     c4_state->pre_reset_nominal_max_rtt = pre_reset_nominal_max_rtt;
@@ -577,9 +697,8 @@ void c4_seed_cwin(picoquic_path_t * path_x, c4_state_t* c4_state, uint64_t bytes
 static void c4_exit_initial(picoquic_path_t* path_x, c4_state_t* c4_state)
 {
     if (c4_state->nominal_rate > 0) {
-        /* Can we compute a backlog?
-        * By default, that would be initial cwnd minus ssthresh.
-        * Then we can estimate how much of that backlog is drained per epoch:
+        /* The backlog was estimated during Initial from the part of the push that was not delivered.
+        * We can estimate how much of that backlog is drained per epoch:
         * something like drain rate = (1 - beta)*nominal_rate.
         * Diminish the backlog after each epoch, only exit recovery when backlog is
         * cleared?
@@ -587,7 +706,7 @@ static void c4_exit_initial(picoquic_path_t* path_x, c4_state_t* c4_state)
         /* We assume that any required correction is done prior to calling this */
         uint64_t ssthresh = c4_state->initial_cwnd / 2;
         uint64_t measured_rtt = (c4_state->era_max_rtt > path_x->smoothed_rtt) ? c4_state->era_max_rtt : path_x->smoothed_rtt;
-        c4_state->backlog_1024 = 1024; /* assume one full RTT of traffic */
+        c4_state->backlog_1024 = (c4_state->initial_backlog < 1024) ? c4_state->initial_backlog : 1024;
         c4_state->nominal_max_rtt = ssthresh * 1000000 / c4_state->nominal_rate;
         /* The cwnd of an app limited flow keeps growing without being used: do not derive an RTT larger than measured */
         if (c4_state->nominal_max_rtt > measured_rtt) {
@@ -632,9 +751,10 @@ static void c4_initial_handle_loss(picoquic_path_t* path_x, c4_state_t* c4_state
     }
 }
 
-static void c4_initial_handle_ack(picoquic_path_t* path_x, c4_state_t* c4_state, picoquic_per_ack_state_t* ack_state)
+static void c4_initial_handle_ack(picoquic_path_t* path_x, c4_state_t* c4_state, picoquic_per_ack_state_t* ack_state, uint64_t current_time)
 {
     c4_state->nb_packets_in_startup += 1;
+    c4_initial_update_alpha(path_x, c4_state, current_time);
     /* We implement Reno style slow start, doubling the CWND every RTT, by
     * incrementing CWND by the number of new bytes acknowledged.
     * However, this is too aggressive at the end of the initial phase.
@@ -652,7 +772,11 @@ static void c4_initial_handle_ack(picoquic_path_t* path_x, c4_state_t* c4_state,
         /* The nominal bandwidth is larger than the seed. The seed has been validated. */
         c4_state->use_seed_cwin = 0;
     }
-    if (c4_era_check(path_x, c4_state)) {
+    if (c4_state->initial_no_growth >= C4_INITIAL_NO_GROWTH_MAX && c4_state->nominal_rate > C4_INITIAL_PACING) {
+        /* About one RTT of pushing without any growth */
+        c4_exit_initial(path_x, c4_state);
+    }
+    else if (c4_era_check(path_x, c4_state)) {
         /*
         * We should only consider a lack of increase if the application is
         * not app limited. However, if the application *is* app limited,
@@ -662,7 +786,10 @@ static void c4_initial_handle_ack(picoquic_path_t* path_x, c4_state_t* c4_state,
         * nothing for several RTT, until the client asks for some data.
         * So we test that we have seen at least some data.
         */
-        c4_growing_t is_growing = c4_growth_evaluate(c4_state);
+        c4_growing_t is_growing;
+
+        c4_state->push_alpha = c4_initial_lowest_alpha(c4_state);
+        is_growing = c4_growth_evaluate(c4_state);
         if (is_growing != c4_growing_none) {
             c4_state->nb_eras_no_increase = 0;
         }
@@ -1031,20 +1158,13 @@ static void c4_on_resuming_era_end(
 }
 
 /* handle of RTT */
-void c4_update_min_max_rtt(picoquic_path_t* path_x, c4_state_t* c4_state)
+void c4_update_min_max_rtt(c4_state_t* c4_state)
 {
-    /* Include the last sample, to deal with order of arrivals between ACK and RTT */
-    if (path_x->rtt_sample > c4_state->era_max_rtt) {
-        c4_state->era_max_rtt = path_x->rtt_sample;
-    }
-    if (path_x->rtt_sample < c4_state->era_min_rtt) {
-        c4_state->era_min_rtt = path_x->rtt_sample;
-    }
-
     /* TODO: some of that logic might be located at the end of the RTT cycle, or the end of the era.
     */
 
-    if (c4_state->alpha_1024_previous <= C4_ALPHA_NEUTRAL_1024) {
+    if (c4_state->era_max_rtt > 0) {
+        /* There were samples from packets sent at or below the nominal rate. */
         /* Update the running min RTT, as the max RTT computation depends on it. */
         if (c4_state->era_min_rtt < c4_state->running_min_rtt) {
             c4_state->running_min_rtt = c4_state->era_min_rtt;
@@ -1068,11 +1188,6 @@ void c4_update_min_max_rtt(picoquic_path_t* path_x, c4_state_t* c4_state)
             c4_state->nominal_max_rtt = (7 * c4_state->nominal_max_rtt + corrected_max) / 8;
         }
         /* Recompute the delay threshold as the max RTT was updated. */
-        c4_state->delay_threshold = c4_delay_threshold(c4_state);
-    }
-    else if (c4_state->nominal_max_rtt == 0) {
-        /* Initialize the max RTT and the delay threshold. */
-        c4_state->nominal_max_rtt = c4_state->era_max_rtt;
         c4_state->delay_threshold = c4_delay_threshold(c4_state);
     }
 
@@ -1103,6 +1218,7 @@ void c4_handle_ack(picoquic_path_t* path_x, c4_state_t* c4_state, picoquic_per_a
         if (rate_measurement > c4_state->nominal_rate &&
             !(c4_state->alg_state == c4_recovery && c4_state->congestion_notified != 0 && !c4_state->recovery_takes_samples)) {
             c4_state->push_was_not_limited = 1;
+            c4_state->interval_was_not_limited = 1;
             c4_state->nominal_rate = rate_measurement;
             c4_state->delay_threshold = c4_delay_threshold(c4_state);
             c4_state->backlog_1024 = 0;
@@ -1115,12 +1231,13 @@ void c4_handle_ack(picoquic_path_t* path_x, c4_state_t* c4_state, picoquic_per_a
             uint64_t target_cwin = PICOQUIC_BYTES_FROM_RATE(c4_state->running_min_rtt, previous_rate);
             if (ack_state->nb_bytes_delivered_since_packet_sent > target_cwin) {
                 c4_state->push_was_not_limited = 1;
+                c4_state->interval_was_not_limited = 1;
             }
         }
     }
 
     if (c4_state->alg_state == c4_initial) {
-        c4_initial_handle_ack(path_x, c4_state, ack_state);
+        c4_initial_handle_ack(path_x, c4_state, ack_state, current_time);
     }
     else {
         if (c4_state->alg_state == c4_resuming) {
@@ -1128,7 +1245,7 @@ void c4_handle_ack(picoquic_path_t* path_x, c4_state_t* c4_state, picoquic_per_a
         }
         if (c4_era_check(path_x, c4_state)) {
             /* Update max rtt and running min rtt */
-            c4_update_min_max_rtt(path_x, c4_state);
+            c4_update_min_max_rtt(c4_state);
             /* The initial phase may have exited too early if we have both high jitter and competition
             * from other flows. Finding an RTT higher than the previous max is an indication that
             * the previous initial might have exited too soon, especially if the difference between
@@ -1274,14 +1391,18 @@ static void c4_notify_congestion(
  */
 
 static void c4_update_rtt(
+    picoquic_path_t* path_x,
     c4_state_t* c4_state,
     uint64_t rtt_measurement)
 {
-    if (rtt_measurement > c4_state->era_max_rtt) {
-        c4_state->era_max_rtt = rtt_measurement;
-    }
-    if (rtt_measurement < c4_state->era_min_rtt) {
-        c4_state->era_min_rtt = rtt_measurement;
+    /* The RTT of packets sent in a push may include the queue that they built. In Initial, only the cap applied on exit uses it. */
+    if (c4_state->alg_state == c4_initial || !c4_is_push_sample(path_x, c4_state)) {
+        if (rtt_measurement > c4_state->era_max_rtt) {
+            c4_state->era_max_rtt = rtt_measurement;
+        }
+        if (rtt_measurement < c4_state->era_min_rtt) {
+            c4_state->era_min_rtt = rtt_measurement;
+        }
     }
     if (rtt_measurement < c4_state->running_min_rtt) {
         c4_state->running_min_rtt = rtt_measurement;
@@ -1309,8 +1430,10 @@ static void c4_handle_rtt_excess(
     picoquic_path_t* path_x,
     c4_state_t* c4_state)
 {
+    /* Delays are ignored in recovery and cruising, or if the packet was not sent in a push */
     if (c4_state->recent_delay_excess > 0 &&
-        c4_state->alpha_1024_previous > 1024) {
+        c4_state->alg_state != c4_recovery && c4_state->alg_state != c4_cruising &&
+        c4_is_push_sample(path_x, c4_state)) {
         /* May well be congested */
         c4_notify_congestion(path_x, c4_state, c4_congestion_delay);
     }
@@ -1425,7 +1548,7 @@ void c4_notify(
             /* Remove handling of spurious repeat, as it was tied to timeout */
             break;
         case picoquic_congestion_notification_rtt_measurement:
-            c4_update_rtt(c4_state, ack_state->rtt_measurement);
+            c4_update_rtt(path_x, c4_state, ack_state->rtt_measurement);
             if (c4_state->alg_state == c4_initial) {
                 c4_initial_handle_rtt_excess(path_x, c4_state);
                 c4_apply_rate_and_cwin(path_x, c4_state);

@@ -4207,6 +4207,11 @@ namespace UnitTest1
 
             Assert::AreEqual(ret, 0);
         }
+        TEST_METHOD(c4_push_rtt) {
+            int ret = c4_push_rtt_test();
+
+            Assert::AreEqual(ret, 0);
+        }
         TEST_METHOD(c4_ecn_small_ack) {
             int ret = c4_ecn_small_ack_test();
 
@@ -4214,6 +4219,18 @@ namespace UnitTest1
         }
         TEST_METHOD(c4_app_limited_exit) {
             int ret = c4_app_limited_exit_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(c4_stale_peak_rate) {
+            int ret = c4_stale_peak_rate_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(cubic_stale_peak_rate) {
+            int ret = cubic_stale_peak_rate_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -4256,6 +4273,11 @@ namespace UnitTest1
         }
         TEST_METHOD(c4_probe_loss_window) {
             int ret = c4_probe_loss_window_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+        TEST_METHOD(c4_initial_growth) {
+            int ret = c4_initial_growth_test();
 
             Assert::AreEqual(ret, 0);
         }
