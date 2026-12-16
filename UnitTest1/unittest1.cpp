@@ -757,6 +757,13 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(dataqueue_dead_stream)
+        {
+            int ret = dataqueue_dead_stream_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(dataqueue_order)
         {
             int ret = dataqueue_order_test();
@@ -3599,6 +3606,20 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(cc_ns_start_jitter_draw)
+        {
+            int ret = cc_ns_start_jitter_draw_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(cc_ns_start_jitter)
+        {
+            int ret = cc_ns_start_jitter_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(cc_ns_varylink_zero_rate)
         {
             int ret = cc_ns_varylink_zero_rate_test();
@@ -4209,6 +4230,11 @@ namespace UnitTest1
         }
         TEST_METHOD(c4_push_rtt) {
             int ret = c4_push_rtt_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+        TEST_METHOD(c4_push_growth) {
+            int ret = c4_push_growth_test();
 
             Assert::AreEqual(ret, 0);
         }
