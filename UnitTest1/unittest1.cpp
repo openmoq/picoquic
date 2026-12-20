@@ -432,6 +432,13 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(cnx_deleted_callback)
+        {
+            int ret = cnx_deleted_callback_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(parse_header)
         {
             int ret = parseheadertest();
@@ -1193,6 +1200,13 @@ namespace UnitTest1
         TEST_METHOD(datagram_too_long)
         {
             int ret = datagram_too_long_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(datagram_unnegotiated_zero)
+        {
+            int ret = datagram_unnegotiated_zero_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -4269,8 +4283,8 @@ namespace UnitTest1
 
             Assert::AreEqual(ret, 0);
         }
-        TEST_METHOD(c4_seed_resuming) {
-            int ret = c4_seed_resuming_test();
+        TEST_METHOD(c4_seed_initial) {
+            int ret = c4_seed_initial_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -4591,6 +4605,18 @@ namespace UnitTest1
 
         TEST_METHOD(mediatest_no_coal) {
             int ret = mediatest_no_coal_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(mediatest_c4_resume) {
+            int ret = mediatest_c4_resume_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(mediatest_c4_resume_data) {
+            int ret = mediatest_c4_resume_data_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -6315,6 +6341,12 @@ namespace UnitTest1
 
         TEST_METHOD(picowt_send_close_session_already_closed) {
             int ret = picowt_send_close_session_already_closed_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picowt_connect_fin) {
+            int ret = picowt_connect_fin_test();
 
             Assert::AreEqual(ret, 0);
         }
