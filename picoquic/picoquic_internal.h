@@ -1334,7 +1334,6 @@ typedef struct st_picoquic_cnx_t {
     unsigned int is_loss_bit_enabled_outgoing : 1; /* Insert the loss bits in outgoing packets */
     unsigned int is_wake_ready : 1; /* Connection is in the due-now wake FIFO */
     unsigned int is_wake_tree : 1; /* Connection is in the future wake-time tree */
-    unsigned int is_ack_frequency_negotiated : 1; /* Ack Frequency extension negotiated */
     unsigned int is_ack_frequency_updated : 1; /* Should send an ack frequency frame asap. */
     unsigned int recycle_sooner_needed : 1; /* There may be a need to recycle "sooner" packets */
     unsigned int is_time_stamp_enabled : 1; /* Read time stamp on on incoming */
@@ -1606,7 +1605,7 @@ typedef struct st_picoquic_cnx_t {
     uint64_t ack_frequency_sequence_local;
     uint64_t ack_gap_local;
     uint64_t ack_frequency_delay_local;
-    uint64_t ack_frequency_sequence_remote;
+    uint64_t ack_frequency_sequence_remote; /* UINT64_MAX until the peer sends an ACK_FREQUENCY frame */
     uint64_t ack_gap_remote;
     uint64_t ack_delay_remote;
     uint64_t ack_reordering_threshold_remote;
@@ -2036,7 +2035,8 @@ int picoquic_process_ack_of_ack_frame(
  * If ACK Frequency extension is used, this function will compute the values
  * that will be sent to the peer. Otherwise, they computes the values used locally.
  */
-void picoquic_compute_ack_gap_and_delay(picoquic_cnx_t* cnx, uint64_t rtt, uint64_t remote_min_ack_delay, uint64_t data_rate, uint64_t* ack_gap, uint64_t* ack_delay_max);
+int picoquic_is_ack_policy_local(picoquic_cnx_t* cnx);
+void picoquic_compute_ack_gap_and_delay(picoquic_cnx_t* cnx, uint64_t rtt, uint64_t remote_min_ack_delay, uint64_t data_rate, int is_peer_request, uint64_t* ack_gap, uint64_t* ack_delay_max);
 
 /* seed the rtt and bandwidth discovery */
 void picoquic_seed_bandwidth(picoquic_cnx_t* cnx, uint64_t rtt_min, uint64_t cwin,
@@ -2278,6 +2278,7 @@ void picoquic_delete_misc_or_dg(picoquic_misc_frame_header_t** first, picoquic_m
 void picoquic_clear_ack_ctx(picoquic_ack_context_t* ack_ctx);
 void picoquic_reset_ack_context(picoquic_ack_context_t* ack_ctx);
 int picoquic_queue_handshake_done_frame(picoquic_cnx_t* cnx);
+void picoquic_drop_queued_datagrams_too_long(picoquic_cnx_t* cnx);
 uint8_t* picoquic_format_first_datagram_frame(picoquic_cnx_t* cnx, uint8_t* bytes, uint8_t* bytes_max, int is_first_in_packet, int* more_data, int* is_pure_ack);
 uint8_t* picoquic_format_ready_datagram_frame(picoquic_cnx_t* cnx, picoquic_path_t * path_x, uint8_t* bytes, uint8_t* bytes_max, int* more_data, int* is_pure_ack, int* ret);
 uint8_t* picoquic_decode_datagram_frame_header(uint8_t* bytes, const uint8_t* bytes_max,

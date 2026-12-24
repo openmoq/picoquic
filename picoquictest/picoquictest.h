@@ -76,6 +76,7 @@ int ackfrq_basic_test(void);
 int ackfrq_short_test(void);
 int ackfrq_min_delay_test(void);
 int ackfrq_gap_test(void);
+int ackfrq_unilateral_test(void);
 #if 0
 /* The TLS API connect test is only useful when debugging issues step by step */
 int tls_api_connect_test(void);
@@ -710,6 +711,8 @@ int datagram_small_new_test(void);
 int datagram_small_packet_test(void);
 int datagram_too_long_test(void);
 int datagram_unnegotiated_zero_test(void);
+int datagram_send_limit_test(void);
+int datagram_ready_fit_test(void);
 int datagram_wifi_test(void);
 int datagram_app_limited_bbr_test(void);
 int ddos_amplification_test(void);

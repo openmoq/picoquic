@@ -938,6 +938,13 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(ackfrq_unilateral)
+        {
+            int ret = ackfrq_unilateral_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(test_sim_link)
         {
             int ret = sim_link_test();
@@ -1207,6 +1214,20 @@ namespace UnitTest1
         TEST_METHOD(datagram_unnegotiated_zero)
         {
             int ret = datagram_unnegotiated_zero_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(datagram_send_limit)
+        {
+            int ret = datagram_send_limit_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(datagram_ready_fit)
+        {
+            int ret = datagram_ready_fit_test();
 
             Assert::AreEqual(ret, 0);
         }
