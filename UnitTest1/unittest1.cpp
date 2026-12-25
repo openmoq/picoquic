@@ -1176,6 +1176,20 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(datagram_lost_error)
+        {
+            int ret = datagram_lost_error_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(datagram_acked_error)
+        {
+            int ret = datagram_acked_error_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(datagram_size)
         {
             int ret = datagram_size_test();
@@ -2896,6 +2910,18 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(qmux_datagram_ack_error)
+        {
+            int ret = qmux_datagram_ack_error_test();
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(qmux_auto_ack_qx)
+        {
+            int ret = qmux_auto_ack_qx_test();
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(qmux_key_rotation)
         {
             int ret = qmux_key_rotation_test();
@@ -4344,6 +4370,11 @@ namespace UnitTest1
 
             Assert::AreEqual(ret, 0);
         }
+        TEST_METHOD(c4_capacity_drop) {
+            int ret = c4_capacity_drop_test();
+
+            Assert::AreEqual(ret, 0);
+        }
         TEST_METHOD(c4_push_growth) {
             int ret = c4_push_growth_test();
 
@@ -5344,6 +5375,24 @@ namespace UnitTest1
 
         TEST_METHOD(multipath_datagram) {
             int ret = multipath_datagram_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_abandon_callback) {
+            int ret = multipath_abandon_callback_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_abandon_both_ends) {
+            int ret = multipath_abandon_both_ends_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_probe_on_deleted) {
+            int ret = multipath_probe_on_deleted_test();
 
             Assert::AreEqual(ret, 0);
         }

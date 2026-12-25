@@ -3612,6 +3612,10 @@ void picoquic_handle_send_paths(picoquic_cnx_t* cnx, uint64_t current_time, uint
     size_t send_buffer_max, size_t* send_msg_size)
 
 {
+    /* Demote the paths abandoned by the application */
+    if (cnx->is_path_abandon_requested) {
+        picoquic_demote_requested_paths(cnx, current_time);
+    }
     /* Remove delete paths */
     if (cnx->path_demotion_needed) {
         picoquic_delete_abandoned_paths(cnx, current_time, next_wake_time);
@@ -3659,6 +3663,7 @@ int picoquic_prepare_packet_ex(picoquic_cnx_t* cnx,
     struct sockaddr_storage * p_addr_to, struct sockaddr_storage * p_addr_from, int* if_index, size_t* send_msg_size)
 {
     uint64_t next_wake_time;
+    picoquic_state_enum initial_state = cnx->cnx_state;
     int ret;
     PICOQUIC_THREAD_CHECK(cnx->quic);
         
@@ -3879,8 +3884,11 @@ int picoquic_prepare_packet_ex(picoquic_cnx_t* cnx,
         ret = picoquic_program_app_wake_time(cnx, &next_wake_time);
     }
 
-    /* The packet is complete, so the application can safely move streams or abandon paths */
-    if (cnx->is_quality_signal_needed && picoquic_signal_quality_changes(cnx)) {
+    /* The packet is complete, so the application can safely move streams or abandon paths 
+     * If it was called, abandoned a path or caused an error, do not wait for the next event. */
+    if ((cnx->is_quality_signal_needed && picoquic_signal_quality_changes(cnx)) || cnx->is_path_abandon_requested ||
+        (cnx->cnx_state != initial_state &&
+            (cnx->cnx_state == picoquic_state_disconnecting || cnx->cnx_state == picoquic_state_handshake_failure))) {
         next_wake_time = current_time;
         SET_LAST_WAKE(cnx->quic, PICOQUIC_SENDER);
     }
