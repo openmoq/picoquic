@@ -2481,6 +2481,13 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(gso_batch_size)
+        {
+            int ret = gso_batch_size_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(migration_tuple_local_cid)
         {
             int ret = migration_tuple_local_cid_test();
@@ -3929,6 +3936,20 @@ namespace UnitTest1
         TEST_METHOD(bbr1_rto_recovery)
         {
             int ret = bbr1_rto_recovery_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(bbr_rto_undo)
+        {
+            int ret = bbr_rto_undo_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(bbr_probe_rtt)
+        {
+            int ret = bbr_probe_rtt_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -5533,6 +5554,12 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(multipath_abandon_pending) {
+            int ret = multipath_abandon_pending_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(multipath_observed_address_repeat) {
             int ret = multipath_observed_address_repeat_test();
 
@@ -5647,6 +5674,12 @@ namespace UnitTest1
 
         TEST_METHOD(h3zero_incoming_unidir) {
             int ret = h3zero_incoming_unidir_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(h3zero_refused_body) {
+            int ret = h3zero_refused_body_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -6251,6 +6284,36 @@ namespace UnitTest1
 
         TEST_METHOD(picomask_retire_datagram) {
             int ret = picomask_retire_datagram_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picomask_reset_datagram) {
+            int ret = picomask_reset_datagram_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picomask_fin_datagram) {
+            int ret = picomask_fin_datagram_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picomask_stop_sending) {
+            int ret = picomask_stop_sending_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picomask_refused) {
+            int ret = picomask_refused_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(picomask_connect_error) {
+            int ret = picomask_connect_error_test();
 
             Assert::AreEqual(ret, 0);
         }

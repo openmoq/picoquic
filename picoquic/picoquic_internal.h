@@ -37,6 +37,7 @@ extern "C" {
 #endif
 #define PICOQUIC_MIN_SEGMENT_SIZE 256
 #define PICOQUIC_ENFORCED_INITIAL_MTU 1200
+#define PICOQUIC_GSO_BATCH_MAX 65507 /* Largest UDP payload over IPv4. Linux refuses larger GSO batches. */
 #define PICOQUIC_CHALLENGE_RESERVE 64 /* amplification budget kept for each challenge repeat */
 #define PICOQUIC_ENFORCED_INITIAL_CID_LENGTH 8
 #define PICOQUIC_PRACTICAL_MAX_MTU 1440
@@ -692,9 +693,6 @@ typedef struct st_picoquic_quic_t {
     /* Called by picoquic_delete_cnx just before the connection is freed */
     picoquic_cnx_deleted_fn cnx_deleted_fn;
     void* cnx_deleted_ctx;
-#ifdef BBRExperiment
-    bbr_exp bbr_exp_flags;
-#endif
     void* v_thread_ctx;
 #ifdef PICOQUIC_WITH_THREAD_CHECK
     uint64_t thread_id;
@@ -1734,12 +1732,7 @@ void picoquic_demote_path(picoquic_cnx_t* cnx, int path_index, uint64_t current_
 int picoquic_is_last_usable_path(picoquic_cnx_t* cnx, int path_index);
 int picoquic_abandon_path_ex(picoquic_cnx_t* cnx, uint64_t unique_path_id, uint64_t reason, uint64_t current_time, int is_immediate);
 void picoquic_demote_requested_paths(picoquic_cnx_t* cnx, uint64_t current_time);
-#if 0
-/* Not called anywhere: its logic (requeue a demoted path's pending packets for retransmission
- * elsewhere) is already inlined directly in the path-demotion code, not shared through this
- * function. Kept as documentation, not wired in, to avoid refactoring the demote code now. */
 void picoquic_retransmit_demoted_path(picoquic_cnx_t* cnx, picoquic_path_t* path_x, uint64_t current_time);
-#endif
 void picoquic_queue_retransmit_on_ack(picoquic_cnx_t* cnx, picoquic_path_t* path_x,
     picoquic_ack_frame_data_t* ack_data, uint64_t current_time);
 void picoquic_delete_abandoned_paths(picoquic_cnx_t* cnx, uint64_t current_time, uint64_t * next_wake_time);
@@ -2117,6 +2110,7 @@ uint8_t* picoquic_prepare_stream_and_datagrams(picoquic_cnx_t* cnx, picoquic_pat
 
 /* Handling of stream_data_frames that need repeating.
  */
+void* picoquic_queue_data_repeat_node_value(picosplay_node_t* node);
 void picoquic_queue_data_repeat_init(picoquic_cnx_t* cnx);
 void picoquic_queue_data_repeat_packet(
     picoquic_cnx_t* cnx, picoquic_packet_t* packet);
