@@ -1389,7 +1389,7 @@ uint8_t* picoquic_prepare_stream_and_datagrams(picoquic_cnx_t* cnx, picoquic_pat
             uint8_t* bytes_first = bytes_next;
             if (bytes_next + 8 < bytes_max) {
                 bytes_next = picoquic_copy_stream_frames_for_retransmit(cnx, path_x, bytes_next, bytes_max,
-                    UINT64_MAX, &more_data_this_round, is_pure_ack, &retransmit_try_again);
+                    current_priority, &more_data_this_round, is_pure_ack, &retransmit_try_again);
                 if (bytes_next > bytes_first) {
                     cnx->datagram_conflicts_count = 0;
                     something_sent = 1;
@@ -1445,6 +1445,8 @@ uint8_t* picoquic_prepare_stream_and_datagrams(picoquic_cnx_t* cnx, picoquic_pat
         /* A round that only removed data no longer needed does not count as the first round. */
         is_first_round &= !something_sent;
         if (!something_sent && !retransmit_try_again) {
+            /* The application was polled but had nothing to send. Call again, less urgent data may be waiting. */
+            more_data_this_round = 1;
             break;
         }
     }

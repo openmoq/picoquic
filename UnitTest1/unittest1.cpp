@@ -773,9 +773,23 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(dataqueue_priority)
+        {
+            int ret = dataqueue_priority_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(dataqueue_order)
         {
             int ret = dataqueue_order_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(dataqueue_declined)
+        {
+            int ret = dataqueue_declined_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -2649,6 +2663,20 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(retired_cnxid_repeat_new_cid)
+        {
+            int ret = retired_cnxid_repeat_new_cid_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(retired_cnxid_late_new_cid)
+        {
+            int ret = retired_cnxid_late_new_cid_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(test_retire_cnxid)
         {
             int ret = retire_cnxid_test();
@@ -4406,6 +4434,11 @@ namespace UnitTest1
 
             Assert::AreEqual(ret, 0);
         }
+        TEST_METHOD(c4_spurious_loss) {
+            int ret = c4_spurious_loss_test();
+
+            Assert::AreEqual(ret, 0);
+        }
         TEST_METHOD(c4_push_growth) {
             int ret = c4_push_growth_test();
 
@@ -6133,6 +6166,41 @@ namespace UnitTest1
 
             Assert::AreEqual(ret, 0);
         }
+        TEST_METHOD(reorder_aqm)
+        {
+            int ret = reorder_aqm_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(short_first_aqm)
+        {
+            int ret = short_first_aqm_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(reorder_threshold)
+        {
+            int ret = reorder_threshold_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(reorder_late)
+        {
+            int ret = reorder_late_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(short_first_transfer)
+        {
+            int ret = short_first_transfer_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(ech_config) {
             int ret = ech_config_test();
 
