@@ -40,6 +40,7 @@ extern "C" {
 #define PICOQUIC_GSO_BATCH_MAX 65507 /* Largest UDP payload over IPv4. Linux refuses larger GSO batches. */
 #define PICOQUIC_CHALLENGE_RESERVE 64 /* amplification budget kept for each challenge repeat */
 #define PICOQUIC_ENFORCED_INITIAL_CID_LENGTH 8
+#define PICOQUIC_VALIDATING_CID_LENGTH 8 /* 64 bits of entropy, RFC 9000 section 8.1 */
 #define PICOQUIC_PRACTICAL_MAX_MTU 1440
 #define PICOQUIC_MIN_STREAM_DATA_FRAGMENT 512
 #define PICOQUIC_RETRY_SECRET_SIZE 64
@@ -1729,6 +1730,8 @@ uint8_t* picoquic_prepare_path_challenge_frames(picoquic_cnx_t* cnx, picoquic_pa
     uint64_t current_time, uint64_t* next_wake_time); 
 void picoquic_select_next_path_tuple(picoquic_cnx_t* cnx, uint64_t current_time, uint64_t* next_wake_time,
     picoquic_path_t** next_path, picoquic_tuple_t** next_tuple);
+picoquic_path_t* picoquic_find_next_path_with_data(picoquic_cnx_t* cnx, picoquic_path_t* path_x, int* path_index, int* nb_visited,
+    uint64_t current_time, uint64_t* next_wake_time);
 int picoquic_is_ack_path_stalled(picoquic_cnx_t* cnx, picoquic_path_t* path_x, uint64_t current_time, int ignore_pure_ack);
 int picoquic_renew_connection_id(picoquic_cnx_t* cnx, int path_id);
 void picoquic_delete_path(picoquic_cnx_t* cnx, int path_index);

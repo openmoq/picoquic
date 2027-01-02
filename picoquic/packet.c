@@ -102,8 +102,9 @@ int picoquic_screen_initial_packet(
         /* Unexpected packet. Reject, drop and log. */
         ret = PICOQUIC_ERROR_INITIAL_TOO_SHORT;
     }
-    else if (ph->dest_cnx_id.id_len < PICOQUIC_ENFORCED_INITIAL_CID_LENGTH) {
-        /* Initial CID too short -- ignore the packet */
+    else if (ph->dest_cnx_id.id_len < PICOQUIC_ENFORCED_INITIAL_CID_LENGTH && ph->token_length == 0) {
+        /* Initial CID too short -- ignore the packet. After a Retry, the CID was
+         * chosen by the server and may be shorter: this is checked with the token. */
         ret = PICOQUIC_ERROR_INITIAL_CID_TOO_SHORT;
     }
     else if (ph->has_reserved_bit_set) {
@@ -164,6 +165,11 @@ int picoquic_screen_initial_packet(
             if (has_bad_token && !is_new_token) {
                 /* sending a bad retry token is fatal, sending an old new token is not */
                 ret = PICOQUIC_ERROR_INVALID_TOKEN;
+            }
+            else if (ph->dest_cnx_id.id_len < PICOQUIC_ENFORCED_INITIAL_CID_LENGTH &&
+                (!has_good_token || is_new_token)) {
+                /* Only a valid Retry token shows that the server chose this CID */
+                ret = PICOQUIC_ERROR_INITIAL_CID_TOO_SHORT;
             }
             else if (!has_good_token && (quic->force_check_token || quic->max_half_open_before_retry <= quic->current_number_half_open || is_address_blocked)) {
                 /* tokens are required before accepting new connections, so ask to queue a retry packet. */
@@ -1398,6 +1404,16 @@ void picoquic_ignore_incoming_handshake(
 }
 
 /*
+ * RFC 9000 section 8.1: receiving a connection ID chosen by the server only
+ * validates the client's address if that ID has at least 64 bits of entropy.
+ * If a callback sets the ID, we can't tell how much of it is random.
+ */
+static int picoquic_is_cnxid_validating_address(picoquic_cnx_t* cnx, const picoquic_connection_id_t* cnxid)
+{
+    return cnxid->id_len >= PICOQUIC_VALIDATING_CID_LENGTH && cnx->quic->cnx_id_callback_fn == NULL;
+}
+
+/*
  * Processing of an incoming client initial packet,
  * on an unknown connection context.
  */
@@ -1417,7 +1433,7 @@ int picoquic_incoming_client_initial(
     int ret = 0;
 
     if (ret == 0) {
-        if ((*pcnx)->path[0]->first_tuple->p_local_cnxid->cnx_id.id_len > 0 &&
+        if (picoquic_is_cnxid_validating_address(*pcnx, &(*pcnx)->path[0]->first_tuple->p_local_cnxid->cnx_id) &&
             picoquic_compare_connection_id(&ph->dest_cnx_id, &(*pcnx)->path[0]->first_tuple->p_local_cnxid->cnx_id) == 0) {
             (*pcnx)->initial_validated = 1;
         }
@@ -1439,7 +1455,8 @@ int picoquic_incoming_client_initial(
             (*pcnx)->cnx_state = picoquic_state_handshake_failure;
         }
         else if ((*pcnx)->cnx_state == picoquic_state_server_init && 
-            (*pcnx)->initial_cnxid.id_len < PICOQUIC_ENFORCED_INITIAL_CID_LENGTH) {
+            (*pcnx)->initial_cnxid.id_len < PICOQUIC_ENFORCED_INITIAL_CID_LENGTH &&
+            (*pcnx)->original_cnxid.id_len == 0) {
             (*pcnx)->local_error = PICOQUIC_TRANSPORT_PROTOCOL_VIOLATION;
             (*pcnx)->cnx_state = picoquic_state_handshake_failure;
         }

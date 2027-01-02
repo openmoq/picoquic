@@ -1671,6 +1671,20 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(retry_short_cid)
+        {
+            int ret = tls_api_retry_short_cid_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(retry_short_cid_token)
+        {
+            int ret = tls_api_retry_short_cid_token_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(retry_token)
         {
             int ret = tls_retry_token_test();
@@ -3589,6 +3603,13 @@ namespace UnitTest1
             Assert::AreEqual(ret, 0);
         }
 
+        TEST_METHOD(initial_cid_entropy)
+        {
+            int ret = initial_cid_entropy_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
         TEST_METHOD(ready_to_send)
         {
             int ret = ready_to_send_test();
@@ -4471,6 +4492,11 @@ namespace UnitTest1
         }
         TEST_METHOD(c4_capacity_drop) {
             int ret = c4_capacity_drop_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+        TEST_METHOD(c4_app_limited_peak) {
+            int ret = c4_app_limited_peak_test();
 
             Assert::AreEqual(ret, 0);
         }
@@ -5533,6 +5559,18 @@ namespace UnitTest1
 
         TEST_METHOD(multipath_stream_af_break) {
             int ret = multipath_stream_af_break_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_stream_af_ready) {
+            int ret = multipath_stream_af_ready_test();
+
+            Assert::AreEqual(ret, 0);
+        }
+
+        TEST_METHOD(multipath_turns) {
+            int ret = multipath_turns_test();
 
             Assert::AreEqual(ret, 0);
         }
